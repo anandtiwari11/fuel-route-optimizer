@@ -39,6 +39,7 @@ class RouteResult:
 
 
 _METERS_PER_MILE = 1609.344
+_SESSION = requests.Session()
 
 
 def fetch_route(origin: Point, destination: Point) -> RouteResult:
@@ -82,9 +83,9 @@ def _fetch_osrm(origin: Point, destination: Point) -> dict:
     coords = f"{origin.lon:.6f},{origin.lat:.6f};{destination.lon:.6f},{destination.lat:.6f}"
     url = f"{cfg['OSRM_BASE_URL'].rstrip('/')}/route/v1/driving/{coords}"
     try:
-        response = requests.get(
+        response = _SESSION.get(
             url,
-            params={"overview": "full", "geometries": "geojson", "steps": "false"},
+            params={"overview": "simplified", "geometries": "geojson", "steps": "false"},
             headers={"User-Agent": cfg["HTTP_USER_AGENT"]},
             timeout=cfg["HTTP_TIMEOUT_SECONDS"],
         )
@@ -111,7 +112,7 @@ def _fetch_ors(origin: Point, destination: Point) -> dict:
     url = "https://api.openrouteservice.org/v2/directions/driving-car/geojson"
     body = {"coordinates": [[origin.lon, origin.lat], [destination.lon, destination.lat]]}
     try:
-        response = requests.post(
+        response = _SESSION.post(
             url,
             json=body,
             headers={

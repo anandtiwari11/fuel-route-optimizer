@@ -62,6 +62,18 @@ Response (abridged):
 
 Locations accept `"City, ST"`, `"City, State Name"`, or any address or ZIP code. Anything that is not a US location returns `400`.
 
+### Viewing the route map
+
+Every `POST /api/v1/route/` response includes a `map_url` near the top of the JSON.
+
+| Where | What you see |
+| --- | --- |
+| **Browser:** open `map_url` | Full interactive USA map: route line, start/finish pins, clickable fuel stops with price, gallons, and cost. |
+| **Postman → Visualize tab** (after sending the request) | The same interactive map, rendered by the collection's visualizer script. |
+| **Postman → Preview tab** | A static SVG of the route, stops, and pins, with no street map (Preview disables JavaScript). |
+
+The browser view is the reference. Postman's Visualize tab needs the latest `postman_collection.json` imported.
+
 ### Other endpoints
 
 | Method | Path | Purpose |
