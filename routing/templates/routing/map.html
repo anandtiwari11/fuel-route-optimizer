@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuel route: {{ result.request.start }} to {{ result.request.finish }}</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+    #map { position: absolute; top: 0; bottom: 0; left: 340px; right: 0; }
+    #panel { position: absolute; top: 0; bottom: 0; left: 0; width: 320px; overflow-y: auto;
+             padding: 16px; box-sizing: border-box; background: #fff; border-right: 1px solid #ddd; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    .kpi { display: flex; gap: 8px; margin: 12px 0; }
+    .kpi div { flex: 1; background: #f4f6f8; border-radius: 6px; padding: 8px; }
+    .kpi b { display: block; font-size: 18px; }
+    .stop { border-top: 1px solid #eee; padding: 8px 0; font-size: 13px; }
+    .muted { color: #666; font-size: 12px; }
+    @media (max-width: 720px) {
+      #map { left: 0; top: 45vh; }
+      #panel { width: auto; right: 0; height: 45vh; bottom: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div id="panel">
+    <h1>{{ result.start.label }} &rarr; {{ result.finish.label }}</h1>
+    <div class="kpi">
+      <div><span class="muted">Distance</span><b>{{ result.route.distance_miles }} mi</b></div>
+      <div><span class="muted">Fuel cost</span><b>${{ result.fuel_summary.total_fuel_cost_usd }}</b></div>
+      <div><span class="muted">Stops</span><b>{{ result.fuel_stops|length }}</b></div>
+    </div>
+    <p class="muted">Duration {{ result.route.duration_minutes }} min &middot; {{ result.vehicle.max_range_miles }} mi range &middot; {{ result.vehicle.mpg }} MPG</p>
+    {% for stop in result.fuel_stops %}
+      <div class="stop">
+        <b>{{ stop.order }}. {{ stop.name }}</b><br>
+        {{ stop.city }}, {{ stop.state }} &middot; mile {{ stop.milepost_miles }}<br>
+        ${{ stop.price_per_gallon }}/gal &middot; {{ stop.gallons_purchased }} gal &middot; <b>${{ stop.cost_usd }}</b>
+      </div>
+    {% empty %}
+      <div class="stop">No fuel stops needed for this trip.</div>
+    {% endfor %}
+  </div>
+  <div id="map"></div>
+
+  {{ result.geojson|json_script:"geojson-data" }}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const data = JSON.parse(document.getElementById("geojson-data").textContent);
+    const map = L.map("map");
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    const routeLayer = L.geoJSON(data, {
+      filter: f => f.properties.kind === "route",
+      style: { color: "#1f6feb", weight: 4, opacity: 0.8 }
+    }).addTo(map);
+
+    const colors = { start: "green", finish: "red", fuel_stop: "orange" };
+    L.geoJSON(data, {
+      filter: f => f.properties.kind !== "route",
+      pointToLayer: (feature, latlng) => {
+        const kind = feature.properties.kind;
+        const marker = L.circleMarker(latlng, {
+          radius: kind === "fuel_stop" ? 8 : 10,
+          color: "#222", weight: 1, fillColor: colors[kind], fillOpacity: 0.9
+        });
+        let html;
+        if (kind === "fuel_stop") {
+          const p = feature.properties;
+          html = `<b>Stop ${p.order}: ${p.name}</b><br>${p.city}, ${p.state}<br>` +
+                 `$${p.price_per_gallon}/gal &middot; ${p.gallons_purchased} gal = $${p.cost_usd}`;
+        } else {
+          html = `<b>${kind === "start" ? "Start" : "Finish"}</b><br>${feature.properties.label}`;
+        }
+        return marker.bindPopup(html);
+      }
+    }).addTo(map);
+
+    map.fitBounds(routeLayer.getBounds(), { padding: [40, 40] });
+  </script>
+</body>
+</html>

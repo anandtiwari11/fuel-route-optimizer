@@ -1,0 +1,133 @@
+{
+  "info": {
+    "name": "Fuel Route Optimizer",
+    "description": "Cost-optimal fuel stops for US road trips (500-mile range, 10 MPG). Run 'Plan route' first; the map renders in the Visualize tab.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000/api/v1"
+    },
+    {
+      "key": "resultId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Plan route: New York, NY to Los Angeles, CA",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"New York, NY\",\n  \"finish\": \"Los Angeles, CA\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/route/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "route",
+            ""
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.collectionVariables.set('resultId', body.result_id);",
+              "pm.test('At most 2 external API calls', () => pm.expect(body.meta.external_api_calls).to.be.below(3));",
+              "pm.test('Fuel stops are returned', () => pm.expect(body.fuel_stops.length).to.be.above(0));",
+              "pm.test('No fill exceeds the 50-gallon tank', () => body.fuel_stops.forEach(s => pm.expect(s.gallons_purchased).to.be.at.most(50.01)));",
+              "const total = body.fuel_stops.reduce((sum, s) => sum + s.cost_usd, 0);",
+              "pm.test('Total cost equals sum of stops', () => pm.expect(Math.abs(total - body.fuel_summary.total_fuel_cost_usd)).to.be.below(1));",
+              "pm.visualizer.set(\"<div id=\\\"map\\\" style=\\\"height:520px\\\"></div>\\n<link rel=\\\"stylesheet\\\" href=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\\\">\\n<script src=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\\\"></script>\\n<script>\\nvar data = {{{geojson_json}}};\\nvar map = L.map('map');\\nL.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap'}).addTo(map);\\nvar route = L.geoJSON(data, {filter: function(f){ return f.properties.kind === 'route'; }, style: {color: '#1f6feb', weight: 4}}).addTo(map);\\nL.geoJSON(data, {\\n  filter: function(f){ return f.properties.kind !== 'route'; },\\n  pointToLayer: function(f, ll){\\n    var p = f.properties;\\n    var color = p.kind === 'start' ? 'green' : (p.kind === 'finish' ? 'red' : 'orange');\\n    var html = p.kind === 'fuel_stop'\\n      ? ('<b>Stop ' + p.order + ': ' + p.name + '</b><br>$' + p.price_per_gallon + '/gal, ' + p.gallons_purchased + ' gal = $' + p.cost_usd)\\n      : (p.label || p.kind);\\n    return L.circleMarker(ll, {radius: p.kind === 'fuel_stop' ? 8 : 10, color: '#222', fillColor: color, fillOpacity: 0.9}).bindPopup(html);\\n  }\\n}).addTo(map);\\nmap.fitBounds(route.getBounds());\\n</script>\", { geojson_json: JSON.stringify(body.geojson) });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Get saved plan",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/route/{{resultId}}/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "route",
+            "{{resultId}}",
+            ""
+          ]
+        }
+      }
+    },
+    {
+      "name": "3. Plan route: Dallas, TX to Denver, CO",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Dallas, TX\",\n  \"finish\": \"Denver, CO\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/route/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "route",
+            ""
+          ]
+        }
+      }
+    },
+    {
+      "name": "4. Invalid: non-US location (expect 400)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"start\": \"Toronto, ON\",\n  \"finish\": \"Denver, CO\"\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/route/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "route",
+            ""
+          ]
+        }
+      }
+    }
+  ]
+}
