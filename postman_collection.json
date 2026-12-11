@@ -1,9 +1,40 @@
 {
   "info": {
     "name": "Fuel Route Optimizer",
-    "description": "Cost-optimal fuel stops for US road trips (500-mile range, 10 MPG). Run 'Plan route' first; the map renders in the Visualize tab.",
+    "description": "Cost-optimal fuel stops for US road trips (500-mile range, 10 MPG). Run any route request and open the Visualize tab to see the interactive map and stops table.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (pm.response.code === 200) {",
+          "  const body = pm.response.json();",
+          "  if (body.result_id) pm.collectionVariables.set('resultId', body.result_id);",
+          "  const routeFeat = (body.geojson && body.geojson.features || []).find(f => f.properties && f.properties.kind === 'route');",
+          "  const allCoords = routeFeat ? routeFeat.geometry.coordinates : [];",
+          "  const step = Math.max(1, Math.floor(allCoords.length / 400));",
+          "  const routeCoords = allCoords.filter((_, i) => i % step === 0);",
+          "  if (allCoords.length && routeCoords[routeCoords.length - 1] !== allCoords[allCoords.length - 1]) {",
+          "    routeCoords.push(allCoords[allCoords.length - 1]);",
+          "  }",
+          "  pm.visualizer.set(\"<style>\\n  body { font-family: -apple-system, BlinkMacSystemFont, \\\"Segoe UI\\\", Roboto, sans-serif; margin: 0; padding: 12px; color: #1e293b; background: #fff; }\\n  .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }\\n  .title { font-size: 16px; font-weight: 700; margin: 0; }\\n  .kpis { display: flex; gap: 8px; flex-wrap: wrap; }\\n  .kpi { background: #f1f5f9; border-radius: 6px; padding: 6px 10px; font-size: 12px; }\\n  .kpi b { display: block; font-size: 14px; color: #0f172a; }\\n  #map { height: 420px; width: 100%; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc; }\\n  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }\\n  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e2e8f0; }\\n  th { background: #f8fafc; font-weight: 600; color: #475569; }\\n</style>\\n<link rel=\\\"stylesheet\\\" href=\\\"https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css\\\" />\\n<div class=\\\"header\\\">\\n  <h2 class=\\\"title\\\" id=\\\"title\\\">Route Map</h2>\\n  <div class=\\\"kpis\\\" id=\\\"kpis\\\"></div>\\n</div>\\n<div id=\\\"map\\\"></div>\\n<table id=\\\"stops-table\\\">\\n  <thead><tr><th>#</th><th>Station</th><th>Location</th><th>Mile</th><th>Price/gal</th><th>Gallons</th><th>Cost</th></tr></thead>\\n  <tbody id=\\\"stops-body\\\"></tbody>\\n</table>\\n<script>\\nfunction renderSvgFallback(d) {\\n  var el = document.getElementById('map');\\n  var pts = d.routeCoords;\\n  var minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;\\n  pts.forEach(function(p) {\\n    if (p[0] < minLon) minLon = p[0]; if (p[0] > maxLon) maxLon = p[0];\\n    if (p[1] < minLat) minLat = p[1]; if (p[1] > maxLat) maxLat = p[1];\\n  });\\n  var w = 800, h = 420, pad = 36;\\n  var sx = (w - 2 * pad) / Math.max(maxLon - minLon, 0.01);\\n  var sy = (h - 2 * pad) / Math.max(maxLat - minLat, 0.01);\\n  var scale = Math.min(sx, sy);\\n  var ox = (w - (maxLon - minLon) * scale) / 2;\\n  var oy = (h - (maxLat - minLat) * scale) / 2;\\n  function px(lon, lat) { return [ox + (lon - minLon) * scale, h - (oy + (lat - minLat) * scale)]; }\\n  var poly = pts.map(function(p) { var c = px(p[0], p[1]); return c[0].toFixed(1) + ',' + c[1].toFixed(1); }).join(' ');\\n  var svg = '<svg viewBox=\\\"0 0 ' + w + ' ' + h + '\\\" style=\\\"width:100%;height:100%;display:block\\\">'\\n    + '<polyline fill=\\\"none\\\" stroke=\\\"#2563eb\\\" stroke-width=\\\"3\\\" points=\\\"' + poly + '\\\" />';\\n  d.stops.forEach(function(s) {\\n    var c = px(s.longitude, s.latitude);\\n    svg += '<circle cx=\\\"' + c[0].toFixed(1) + '\\\" cy=\\\"' + c[1].toFixed(1) + '\\\" r=\\\"6\\\" fill=\\\"#f97316\\\" stroke=\\\"#1e293b\\\" stroke-width=\\\"1.5\\\"><title>Stop ' + s.order + ': ' + s.name + ' ($' + s.price_per_gallon + '/gal)</title></circle>';\\n  });\\n  var sc = px(d.start.longitude, d.start.latitude);\\n  var fc = px(d.finish.longitude, d.finish.latitude);\\n  svg += '<circle cx=\\\"' + sc[0].toFixed(1) + '\\\" cy=\\\"' + sc[1].toFixed(1) + '\\\" r=\\\"8\\\" fill=\\\"#16a34a\\\" stroke=\\\"#fff\\\" stroke-width=\\\"2\\\" />'\\n       + '<circle cx=\\\"' + fc[0].toFixed(1) + '\\\" cy=\\\"' + fc[1].toFixed(1) + '\\\" r=\\\"8\\\" fill=\\\"#dc2626\\\" stroke=\\\"#fff\\\" stroke-width=\\\"2\\\" />'\\n       + '</svg>';\\n  el.innerHTML = svg;\\n}\\n\\nfunction renderLeaflet(d) {\\n  var map = L.map('map');\\n  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {\\n    subdomains: 'abcd',\\n    maxZoom: 19,\\n    attribution: '&copy; OpenStreetMap &copy; CARTO'\\n  }).addTo(map);\\n  var latlngs = d.routeCoords.map(function(c) { return [c[1], c[0]]; });\\n  var poly = L.polyline(latlngs, { color: '#2563eb', weight: 4, opacity: 0.85 }).addTo(map);\\n  L.circleMarker([d.start.latitude, d.start.longitude], { radius: 9, color: '#fff', weight: 2, fillColor: '#16a34a', fillOpacity: 1 })\\n    .bindPopup('<b>Start:</b> ' + d.start.label).addTo(map);\\n  L.circleMarker([d.finish.latitude, d.finish.longitude], { radius: 9, color: '#fff', weight: 2, fillColor: '#dc2626', fillOpacity: 1 })\\n    .bindPopup('<b>Finish:</b> ' + d.finish.label).addTo(map);\\n  d.stops.forEach(function(s) {\\n    L.circleMarker([s.latitude, s.longitude], { radius: 7, color: '#1e293b', weight: 1.5, fillColor: '#f97316', fillOpacity: 0.95 })\\n      .bindPopup('<b>Stop ' + s.order + ': ' + s.name + '</b><br>' + s.city + ', ' + s.state + '<br>$' + s.price_per_gallon + '/gal &middot; ' + s.gallons_purchased + ' gal = <b>$' + s.cost_usd + '</b>')\\n      .addTo(map);\\n  });\\n  map.fitBounds(poly.getBounds(), { padding: [30, 30] });\\n}\\n\\npm.getData(function(err, d) {\\n  if (err || !d) return;\\n  document.getElementById('title').textContent = d.start.label + ' \\\\u2192 ' + d.finish.label;\\n  document.getElementById('kpis').innerHTML =\\n    '<div class=\\\"kpi\\\">Distance<b>' + d.distanceMiles + ' mi</b></div>' +\\n    '<div class=\\\"kpi\\\">Fuel Cost<b>$' + d.totalCostUsd + '</b></div>' +\\n    '<div class=\\\"kpi\\\">Gallons<b>' + d.totalGallons + ' gal</b></div>' +\\n    '<div class=\\\"kpi\\\">Stops<b>' + d.stops.length + '</b></div>' +\\n    '<div class=\\\"kpi\\\">API Calls<b>' + d.externalCalls + '</b></div>';\\n  var tbody = document.getElementById('stops-body');\\n  if (!d.stops.length) {\\n    tbody.innerHTML = '<tr><td colspan=\\\"7\\\">No fuel stops needed (within 500-mile range).</td></tr>';\\n  } else {\\n    tbody.innerHTML = d.stops.map(function(s) {\\n      return '<tr><td>' + s.order + '</td><td>' + s.name + '</td><td>' + s.city + ', ' + s.state + '</td><td>' + s.milepost_miles + '</td><td>$' + s.price_per_gallon + '</td><td>' + s.gallons_purchased + '</td><td><b>$' + s.cost_usd + '</b></td></tr>';\\n    }).join('');\\n  }\\n  var script = document.createElement('script');\\n  script.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';\\n  script.onload = function() {\\n    if (typeof L !== 'undefined') renderLeaflet(d);\\n    else renderSvgFallback(d);\\n  };\\n  script.onerror = function() { renderSvgFallback(d); };\\n  document.head.appendChild(script);\\n});\\n</script>\", {",
+          "    start: body.start,",
+          "    finish: body.finish,",
+          "    distanceMiles: body.route.distance_miles,",
+          "    totalCostUsd: body.fuel_summary.total_fuel_cost_usd,",
+          "    totalGallons: body.fuel_summary.total_gallons_purchased,",
+          "    externalCalls: body.meta.external_api_calls,",
+          "    stops: body.fuel_stops,",
+          "    routeCoords: routeCoords",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
   "variable": [
     {
       "key": "baseUrl",
@@ -48,13 +79,11 @@
             "exec": [
               "pm.test('Status is 200', () => pm.response.to.have.status(200));",
               "const body = pm.response.json();",
-              "pm.collectionVariables.set('resultId', body.result_id);",
               "pm.test('At most 2 external API calls', () => pm.expect(body.meta.external_api_calls).to.be.below(3));",
               "pm.test('Fuel stops are returned', () => pm.expect(body.fuel_stops.length).to.be.above(0));",
               "pm.test('No fill exceeds the 50-gallon tank', () => body.fuel_stops.forEach(s => pm.expect(s.gallons_purchased).to.be.at.most(50.01)));",
               "const total = body.fuel_stops.reduce((sum, s) => sum + s.cost_usd, 0);",
-              "pm.test('Total cost equals sum of stops', () => pm.expect(Math.abs(total - body.fuel_summary.total_fuel_cost_usd)).to.be.below(1));",
-              "pm.visualizer.set(\"<div id=\\\"map\\\" style=\\\"height:520px\\\"></div>\\n<link rel=\\\"stylesheet\\\" href=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.css\\\">\\n<script src=\\\"https://unpkg.com/leaflet@1.9.4/dist/leaflet.js\\\"></script>\\n<script>\\nvar data = {{{geojson_json}}};\\nvar map = L.map('map');\\nL.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '&copy; OpenStreetMap'}).addTo(map);\\nvar route = L.geoJSON(data, {filter: function(f){ return f.properties.kind === 'route'; }, style: {color: '#1f6feb', weight: 4}}).addTo(map);\\nL.geoJSON(data, {\\n  filter: function(f){ return f.properties.kind !== 'route'; },\\n  pointToLayer: function(f, ll){\\n    var p = f.properties;\\n    var color = p.kind === 'start' ? 'green' : (p.kind === 'finish' ? 'red' : 'orange');\\n    var html = p.kind === 'fuel_stop'\\n      ? ('<b>Stop ' + p.order + ': ' + p.name + '</b><br>$' + p.price_per_gallon + '/gal, ' + p.gallons_purchased + ' gal = $' + p.cost_usd)\\n      : (p.label || p.kind);\\n    return L.circleMarker(ll, {radius: p.kind === 'fuel_stop' ? 8 : 10, color: '#222', fillColor: color, fillOpacity: 0.9}).bindPopup(html);\\n  }\\n}).addTo(map);\\nmap.fitBounds(route.getBounds());\\n</script>\", { geojson_json: JSON.stringify(body.geojson) });"
+              "pm.test('Total cost equals sum of stops', () => pm.expect(Math.abs(total - body.fuel_summary.total_fuel_cost_usd)).to.be.below(1));"
             ]
           }
         }
