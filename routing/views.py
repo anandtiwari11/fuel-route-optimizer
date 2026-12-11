@@ -38,12 +38,18 @@ class RoutePlanView(APIView):
             return _error(status.HTTP_503_SERVICE_UNAVAILABLE, "data_not_loaded", str(exc))
 
         result_id = uuid.uuid4().hex
-        cache.set(RESULT_KEY.format(result_id), result, settings.FUEL_ROUTE["RESULT_CACHE_SECONDS"])
-        result["result_id"] = result_id
-        result["links"] = {
-            "self": f"/api/v1/route/{result_id}/",
-            "map": f"/api/v1/route/{result_id}/map/",
+        self_url = request.build_absolute_uri(f"/api/v1/route/{result_id}/")
+        map_url = request.build_absolute_uri(f"/api/v1/route/{result_id}/map/")
+        result = {
+            "result_id": result_id,
+            "map_url": map_url,
+            "links": {
+                "self": self_url,
+                "map": map_url,
+            },
+            **result,
         }
+        cache.set(RESULT_KEY.format(result_id), result, settings.FUEL_ROUTE["RESULT_CACHE_SECONDS"])
         return Response(result, status=status.HTTP_200_OK)
 
 
@@ -60,7 +66,48 @@ class RoutePlanMapView(APIView):
 
     def get(self, request: Request, result_id: str):
         result = _load_result(result_id)
-        return render(request, "routing/map.html", {"result": result})
+        return render(
+            request,
+            "routing/map.html",
+            {"result": result, "svg_preview": _build_svg_preview(result)},
+        )
+
+
+def _build_svg_preview(result: dict) -> str:
+    """Zero-JS SVG fallback so Postman's Preview tab (which blocks JS) still shows the route."""
+    features = result.get("geojson", {}).get("features", [])
+    route_feat = next((f for f in features if f.get("properties", {}).get("kind") == "route"), None)
+    coords = route_feat["geometry"]["coordinates"] if route_feat else []
+    if not coords:
+        return ""
+    lons = [c[0] for c in coords]
+    lats = [c[1] for c in coords]
+    min_lon, max_lon = min(lons), max(lons)
+    min_lat, max_lat = min(lats), max(lats)
+    w, h, pad = 800.0, 500.0, 40.0
+    scale = min((w - 2 * pad) / max(max_lon - min_lon, 0.01), (h - 2 * pad) / max(max_lat - min_lat, 0.01))
+    ox = (w - (max_lon - min_lon) * scale) / 2.0
+    oy = (h - (max_lat - min_lat) * scale) / 2.0
+
+    def px(lon: float, lat: float) -> tuple[float, float]:
+        return ox + (lon - min_lon) * scale, h - (oy + (lat - min_lat) * scale)
+
+    pts = " ".join(f"{px(c[0], c[1])[0]:.1f},{px(c[0], c[1])[1]:.1f}" for c in coords)
+    parts = [
+        f'<svg viewBox="0 0 {w:.0f} {h:.0f}" style="width:100%;height:100%;background:#f8fafc;display:block">',
+        f'<polyline fill="none" stroke="#1f6feb" stroke-width="4" stroke-linecap="round" points="{pts}"/>',
+    ]
+    for stop in result.get("fuel_stops", []):
+        x, y = px(stop["longitude"], stop["latitude"])
+        parts.append(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="6" fill="#f97316" stroke="#1e293b" stroke-width="1.5"/>'
+        )
+    sx, sy = px(result["start"]["longitude"], result["start"]["latitude"])
+    fx, fy = px(result["finish"]["longitude"], result["finish"]["latitude"])
+    parts.append(f'<circle cx="{sx:.1f}" cy="{sy:.1f}" r="9" fill="#16a34a" stroke="#fff" stroke-width="2"/>')
+    parts.append(f'<circle cx="{fx:.1f}" cy="{fy:.1f}" r="9" fill="#dc2626" stroke="#fff" stroke-width="2"/>')
+    parts.append("</svg>")
+    return "".join(parts)
 
 
 def _load_result(result_id: str) -> dict:

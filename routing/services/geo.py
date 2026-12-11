@@ -38,6 +38,36 @@ def chord_to_miles(chord: np.ndarray | float) -> np.ndarray | float:
     return 2 * EARTH_RADIUS_MILES * np.arcsin(np.clip(np.asarray(chord) / 2, 0.0, 1.0))
 
 
+def densify_polyline(lonlat: np.ndarray, max_segment_miles: float = 5.0) -> np.ndarray:
+    """Insert evenly spaced points along segments longer than ``max_segment_miles``.
+
+    Keeps KD-tree corridor queries accurate even when the routing engine returns
+    a simplified polyline with long straight highway segments.
+    """
+    if len(lonlat) < 2:
+        return lonlat
+    lat = np.radians(lonlat[:, 1])
+    lon = np.radians(lonlat[:, 0])
+    dlat = np.diff(lat)
+    dlon = np.diff(lon)
+    a = np.sin(dlat / 2) ** 2 + np.cos(lat[:-1]) * np.cos(lat[1:]) * np.sin(dlon / 2) ** 2
+    seg_miles = 2 * EARTH_RADIUS_MILES * np.arcsin(np.minimum(1.0, np.sqrt(a)))
+
+    counts = np.maximum(1, np.ceil(seg_miles / max_segment_miles).astype(np.int64))
+    if np.all(counts == 1):
+        return lonlat
+
+    parts = []
+    for i, n in enumerate(counts):
+        if n == 1:
+            parts.append(lonlat[i : i + 1])
+        else:
+            t = np.linspace(0.0, 1.0, n, endpoint=False)[:, None]
+            parts.append(lonlat[i] + t * (lonlat[i + 1] - lonlat[i]))
+    parts.append(lonlat[-1:])
+    return np.vstack(parts)
+
+
 def cumulative_miles(lonlat: np.ndarray, total_miles: float) -> np.ndarray:
     """Milepost (miles from start) for each vertex of a [lon, lat] polyline.
 

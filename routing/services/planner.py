@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from django.conf import settings
 
 from routing.services.corridor import find_candidate_stops
-from routing.services.geo import cumulative_miles, to_unit_vectors
+from routing.services.geo import cumulative_miles, densify_polyline, to_unit_vectors
 from routing.services.geocoder import ResolvedLocation, geocode
 from routing.services.optimizer import (
     InfeasibleRouteError,
@@ -50,8 +50,9 @@ def plan_trip(start_text: str, finish_text: str) -> dict:
 
     t2 = time.perf_counter()
     store = get_station_store()
-    mileposts = cumulative_miles(route.lonlat, route.distance_miles)
-    route_xyz = to_unit_vectors(route.lonlat[:, 1], route.lonlat[:, 0])
+    dense_lonlat = densify_polyline(route.lonlat, max_segment_miles=5.0)
+    mileposts = cumulative_miles(dense_lonlat, route.distance_miles)
+    route_xyz = to_unit_vectors(dense_lonlat[:, 1], dense_lonlat[:, 0])
     max_range = cfg["MAX_RANGE_MILES"]
     mpg = cfg["MPG"]
 

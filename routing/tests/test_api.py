@@ -154,7 +154,10 @@ class RoutePlanApiTests(TestCase):
 
         # The plan is retrievable and has a map page.
         result_id = body["result_id"]
-        self.assertEqual(self.client.get(f"/api/v1/route/{result_id}/").status_code, 200)
+        detail = self.client.get(f"/api/v1/route/{result_id}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.json()["result_id"], result_id)
+        self.assertIn("map", detail.json()["links"])
         map_response = self.client.get(f"/api/v1/route/{result_id}/map/")
         self.assertEqual(map_response.status_code, 200)
         self.assertContains(map_response, "leaflet")
