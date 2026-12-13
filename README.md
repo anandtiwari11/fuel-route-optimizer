@@ -12,9 +12,16 @@ A Django REST API that takes a **start** and **finish** location inside the USA 
 Requires Python 3.12+ (developed on 3.14) and an internet connection for the routing API.
 
 ```bash
+./start.sh
+```
+
+That single command creates the virtualenv (if needed), installs dependencies, runs migrations, loads fuel stations on first run (~2 s), and starts the server at `http://127.0.0.1:8000/`.
+
+Manual steps (equivalent):
+
+```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-
 python manage.py migrate
 python manage.py load_fuel_stations   # one-time: clean, geocode and load the price CSV (~2 s)
 python manage.py runserver
@@ -23,6 +30,7 @@ python manage.py runserver
 Run the tests:
 
 ```bash
+source .venv/bin/activate   # or: .venv/bin/python manage.py test routing
 python manage.py test routing
 ```
 
